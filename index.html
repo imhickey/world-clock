@@ -529,8 +529,6 @@ body.analog-trails-on .analog-second { display: none; }
   .map-label .time-display { font-size: 0.75rem; }
   .map-label .location-label { font-size: 0.5rem; }
   .map-dot-marker { width: 7px; height: 7px; }
-  .switcher { flex-wrap: wrap; justify-content: center; border-radius: 16px; gap: 4px; padding: 6px 10px; }
-  .switcher button { font-size: 0.68rem; padding: 8px 12px; min-height: 36px; }
   .clock-cell { padding: 0.6rem; gap: 0.4rem; }
 }
 
@@ -540,7 +538,6 @@ body.analog-trails-on .analog-second { display: none; }
   .digit-tile span { font-size: 1.7rem; }
   .analog-clock { width: 120px; height: 120px; }
   .globe-sphere { width: 170px; height: 170px; }
-  .switcher button { font-size: 0.62rem; padding: 6px 8px; }
 }
 
 /* Touch-friendly switcher */
@@ -549,9 +546,37 @@ body.analog-trails-on .analog-second { display: none; }
   .switcher button { min-height: 44px; min-width: 44px; touch-action: manipulation; }
 }
 
+/* Phones: a full-width native-style tab bar (icon over label) instead of
+   the floating pill, which wrapped into a box covering a third of the screen. */
+@media (max-width: 600px) {
+  body { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+  .switcher {
+    left: 0; right: 0; bottom: 0; transform: none;
+    justify-content: space-around; flex-wrap: nowrap; gap: 0;
+    border-radius: 0; border-width: 1px 0 0;
+    padding: 4px 2px calc(4px + env(safe-area-inset-bottom));
+    background: rgba(15,23,42,0.94);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    opacity: 1;
+  }
+  .switcher button {
+    flex: 1 1 0; min-width: 0; min-height: 48px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    padding: 4px 0; border-radius: 10px;
+    font-size: 0.6rem; letter-spacing: 0.02em;
+  }
+  .switcher button .ic { font-size: 1.1rem; line-height: 1; }
+  .switcher button.active { background: rgba(245,158,11,0.16); border-color: transparent; color: #f59e0b; }
+  #sec-toggle .lb { display: none; }
+  #help-toggle, #settings-toggle { font-size: 1.05rem; flex: 0 0 40px; }
+  #sec-toggle { flex: 0 0 40px; }
+  .switcher-sep { margin: 10px 2px; }
+  .credits { display: none; }
+}
+
 /* Credits footer */
 .credits {
-  position: fixed; bottom: 58px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: 3px; left: 50%; transform: translateX(-50%);
   font-size: 0.55rem; color: #475569; letter-spacing: 0.03em;
   text-align: center; z-index: 99; pointer-events: none;
   opacity: 0.5;
@@ -559,6 +584,7 @@ body.analog-trails-on .analog-second { display: none; }
 .credits a { color: #64748b; text-decoration: none; pointer-events: auto; }
 .credits a:hover { color: #94a3b8; }
 .switcher-sep { width: 1px; background: #334155; margin: 4px; }
+.switcher button .ic { margin-right: 0.35em; }
 
 /* ── Settings Panel ── */
 #settings-backdrop {
@@ -778,13 +804,13 @@ table.help-keys td.hk-key {
 
 <!-- Switcher -->
 <div class="switcher">
-  <button data-view="map" class="active">🗺️ Map</button>
-  <button data-view="flip">🔢 Flip</button>
-  <button data-view="analog">🕐 Analog</button>
-  <button data-view="globe">🌍 Globe</button>
-  <button data-view="solar">☀️ Solar</button>
+  <button data-view="map" class="active"><span class="ic">🗺️</span><span class="lb">Map</span></button>
+  <button data-view="flip"><span class="ic">🔢</span><span class="lb">Flip</span></button>
+  <button data-view="analog"><span class="ic">🕐</span><span class="lb">Analog</span></button>
+  <button data-view="globe"><span class="ic">🌍</span><span class="lb">Globe</span></button>
+  <button data-view="solar"><span class="ic">☀️</span><span class="lb">Solar</span></button>
   <span class="switcher-sep"></span>
-  <button id="sec-toggle">⏱️ Seconds</button>
+  <button id="sec-toggle" title="Show seconds" aria-label="Show seconds"><span class="ic">⏱️</span><span class="lb">Seconds</span></button>
   <span class="switcher-sep"></span>
   <button id="help-toggle" title="Help & about (H)">❓</button>
   <button id="settings-toggle" title="Settings">⚙️</button>
@@ -1064,17 +1090,36 @@ function hexToRgba(hex, alpha) {
 // compositing on purpose: round caps double-stamp at segment joints, and
 // modest alpha keeps that invisible where 'lighter' would bloom.
 function drawTaperedTrail(g, pts, hexColor, headWidth, maxAlpha = 0.5) {
-  if (pts.length < 2) return;
-  g.lineCap = 'round';
-  for (let i = 1; i < pts.length; i++) {
-    const f = i / (pts.length - 1); // 0 at tail -> 1 at head
-    g.strokeStyle = hexToRgba(hexColor, maxAlpha * f * f);
-    g.lineWidth = Math.max(0.4, headWidth * f);
-    g.beginPath();
-    g.moveTo(pts[i - 1].x, pts[i - 1].y);
-    g.lineTo(pts[i].x, pts[i].y);
-    g.stroke();
+  // One filled ribbon (width grows tail -> head) under a tail->head alpha
+  // gradient. Overlapping round-capped strokes, the old approach, stacked
+  // their alpha into a visible string of beads on wide trails.
+  const n = pts.length;
+  if (n < 2) return;
+  const left = [], right = [];
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let tx = b.x - a.x, ty = b.y - a.y;
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const f = i / (n - 1);
+    const hw = Math.max(0.2, headWidth * f) / 2;
+    left.push(pts[i].x - ty * hw, pts[i].y + tx * hw);
+    right.push(pts[i].x + ty * hw, pts[i].y - tx * hw);
   }
+  const head = pts[n - 1], tail = pts[0];
+  const grad = g.createLinearGradient(tail.x, tail.y, head.x, head.y);
+  grad.addColorStop(0, hexToRgba(hexColor, 0));
+  grad.addColorStop(0.55, hexToRgba(hexColor, maxAlpha * 0.3));
+  grad.addColorStop(1, hexToRgba(hexColor, maxAlpha));
+  g.beginPath();
+  g.moveTo(left[0], left[1]);
+  for (let i = 2; i < left.length; i += 2) g.lineTo(left[i], left[i + 1]);
+  g.arc(head.x, head.y, Math.max(0.2, headWidth) / 2,
+    Math.atan2(left[left.length - 1] - head.y, left[left.length - 2] - head.x),
+    Math.atan2(right[right.length - 1] - head.y, right[right.length - 2] - head.x), true);
+  for (let i = right.length - 2; i >= 0; i -= 2) g.lineTo(right[i], right[i + 1]);
+  g.closePath();
+  g.fillStyle = grad;
+  g.fill();
 }
 
 // Ports Skai-demo's projectCore: a top-down orbital position tilted into a
@@ -1089,18 +1134,28 @@ function projectCore(cx, cy, cam, orbitPx, angle) {
 // Ports Skai-demo's shadeSphere, parameterized by an explicit light direction.
 function shadeSphereDirectional(g, x, y, radius, lightDx, lightDy) {
   if (radius < 1.2) return;
-  const litx = x + lightDx * radius, lity = y + lightDy * radius;
-  const darkx = x - lightDx * radius, darky = y - lightDy * radius;
-  let grad = g.createLinearGradient(litx, lity, darkx, darky);
+  // Night side: a radial falloff centred on the sub-solar point gives a
+  // curved, soft terminator (a linear gradient made it a straight edge).
+  const sx = x + lightDx * radius * 0.55, sy = y + lightDy * radius * 0.55;
+  let grad = g.createRadialGradient(sx, sy, radius * 0.15, sx, sy, radius * 1.75);
   grad.addColorStop(0,    'rgba(0,0,0,0)');
-  grad.addColorStop(0.45, 'rgba(0,0,0,0)');
-  grad.addColorStop(1,    'rgba(0,0,0,0.86)');
+  grad.addColorStop(0.42, 'rgba(0,0,0,0.05)');
+  grad.addColorStop(0.72, 'rgba(2,4,12,0.72)');
+  grad.addColorStop(1,    'rgba(2,4,12,0.93)');
   g.fillStyle = grad;
   g.beginPath(); g.arc(x, y, radius, 0, Math.PI * 2); g.fill();
 
-  const hix = x + lightDx * radius * 0.45, hiy = y + lightDy * radius * 0.45;
-  grad = g.createRadialGradient(hix, hiy, 0, hix, hiy, radius * 1.2);
-  grad.addColorStop(0, 'rgba(255,255,255,0.22)');
+  // Limb darkening: the edge of a sphere reflects less light toward us.
+  grad = g.createRadialGradient(x, y, radius * 0.62, x, y, radius);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(1, 'rgba(0,0,0,0.32)');
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(x, y, radius, 0, Math.PI * 2); g.fill();
+
+  if (radius < 2.5) return;
+  const hix = x + lightDx * radius * 0.42, hiy = y + lightDy * radius * 0.42;
+  grad = g.createRadialGradient(hix, hiy, 0, hix, hiy, radius * 0.7);
+  grad.addColorStop(0, 'rgba(255,255,255,0.28)');
   grad.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = grad;
   g.beginPath(); g.arc(x, y, radius, 0, Math.PI * 2); g.fill();
@@ -1212,22 +1267,31 @@ function drawComet(now) {
   bgCtx.restore();
 }
 
-function drawBackground(now) {
+// Twinkle is slow (0.3-0.9 rad/s), so ~20fps is visually identical to 60fps
+// while cutting the full-screen clear + composite this layer costs on every
+// view. The hourly comet still gets full frame rate.
+const BG_TWINKLE_FRAME_MS = 50;
+let bgLastDraw = -Infinity;
+
+function drawBackground(now, force = false) {
+  const twinkleOn = Settings.get('twinkle') && !effectiveReduceMotion();
+  if (!force && !cometState && twinkleOn && now - bgLastDraw < BG_TWINKLE_FRAME_MS) return;
+  bgLastDraw = now;
   const w = bgCanvas.width, h = bgCanvas.height;
   bgCtx.clearRect(0, 0, w, h);
   if (!Settings.get('starfield')) return;
 
-  const twinkleOn = Settings.get('twinkle') && !effectiveReduceMotion();
   const t = now / 1000;
-  stars.forEach(s => {
-    const alpha = twinkleOn
+  bgCtx.fillStyle = '#fff';
+  for (const s of stars) {
+    bgCtx.globalAlpha = twinkleOn
       ? s.baseAlpha * (0.6 + 0.4 * Math.sin(t * s.speed + s.phase))
       : s.baseAlpha;
-    bgCtx.fillStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
     bgCtx.beginPath();
     bgCtx.arc(s.x * w, s.y * h, s.r * bgDpr, 0, Math.PI * 2);
     bgCtx.fill();
-  });
+  }
+  bgCtx.globalAlpha = 1;
 
   drawComet(now);
 }
@@ -1248,7 +1312,7 @@ function refreshBackground() {
   if (on) {
     bgDpr = sizeCanvas(bgCanvas);
     buildStars();
-    drawBackground(performance.now());
+    drawBackground(performance.now(), true);
   }
   Renderer.ensureLoop();
 }
@@ -2588,13 +2652,27 @@ function applyMapCam() {
   if (w === 0 || h === 0) return;
   clampMapCam();
   mapPane.style.transform = `translate(${MapCam.panX}px, ${MapCam.panY}px) scale(${MapCam.zoom})`;
-  mapLabels.forEach(({ pos, dot, lbl }) => {
+  // Read every label's size first (one layout), then place them: above the
+  // dot by default, below it if that collides with a label already placed,
+  // and clamped inside the frame. US West/East and Israel/India used to
+  // overlap on narrow screens.
+  const sizes = mapLabels.map(({ lbl }) => ({ w: lbl.offsetWidth, h: lbl.offsetHeight }));
+  const placed = [];
+  const overlaps = (r) => placed.some(o => r.x0 < o.x1 && r.x1 > o.x0 && r.y0 < o.y1 && r.y1 > o.y0);
+  const gap = Math.max(6, h * 0.02);
+  mapLabels.forEach(({ pos, dot, lbl }, i) => {
     const sx = MapCam.panX + MapCam.zoom * (pos.x / 100) * w;
     const sy = MapCam.panY + MapCam.zoom * (pos.y / 100) * h;
     dot.style.left = `${sx}px`;
     dot.style.top = `${sy}px`;
-    lbl.style.left = `${sx}px`;
-    lbl.style.top = `${sy - h * 0.12}px`; // fixed screen gap above the dot at any zoom
+    const { w: lw, h: lh } = sizes[i];
+    const cx = Math.max(lw / 2 + 2, Math.min(w - lw / 2 - 2, sx));
+    const above = { x0: cx - lw / 2, x1: cx + lw / 2, y0: sy - gap - lh, y1: sy - gap };
+    const below = { x0: above.x0, x1: above.x1, y0: sy + gap, y1: sy + gap + lh };
+    const r = (!overlaps(above) && above.y0 >= 0) || overlaps(below) ? above : below;
+    placed.push(r);
+    lbl.style.left = `${cx}px`;
+    lbl.style.top = `${r.y0}px`;
   });
   drawMapOverlay();
 }
@@ -2718,10 +2796,15 @@ function drawMapOverlay() {
       mapCtx.fillStyle = g;
       mapCtx.beginPath(); mapCtx.arc(mx, my, mr, 0, Math.PI * 2); mapCtx.fill();
       shadeSphereDirectional(mapCtx, mx, my, mr, ldx / len, ldy / len);
+      // Label only the copy whose centre is on-screen, kept inside the frame
+      // (it used to be cut off when the moon sat near the date line).
+      if (mx < 0 || mx > mapCanvas.width) return;
       mapCtx.font = `500 ${fs}px 'Segoe UI', system-ui, sans-serif`;
       mapCtx.textAlign = 'center';
       mapCtx.fillStyle = 'rgba(203,213,225,0.75)';
-      mapCtx.fillText(phase, mx, my + mr + fs * 1.3);
+      const half = mapCtx.measureText(phase).width / 2 + 4 * mapDpr;
+      const tx = Math.max(half, Math.min(mapCanvas.width - half, mx));
+      mapCtx.fillText(phase, tx, my + mr + fs * 1.3);
     });
   }
 }
@@ -2821,10 +2904,11 @@ const SOLAR_PLANETS = [
     color: '#9C9A96', size: 3.0, ring: false, dwarf: false,
     fact: 'Smallest planet and the closest to the Sun.', moons: [] },
   { name: 'Venus', a: 0.723, T: 224.701, lam0: 181.9791, e: 0.00678, peri: 131.6025,
-    color: '#E6C88E', size: 5.0, ring: false, dwarf: false,
+    color: '#E6C88E', size: 5.0, ring: false, dwarf: false, atmo: '#fff1c4',
     fact: 'Hottest planet, wrapped in thick CO₂ cloud.', moons: [] },
   { name: 'Earth', a: 1.0, T: 365.256, lam0: 100.4646, e: 0.01671, peri: 102.9377,
-    color: '#4F86C6', size: 5.5, ring: false, dwarf: false,
+    color: '#4F86C6', size: 5.5, ring: false, dwarf: false, atmo: '#8fc4ff',
+    bands: [[-0.55, 0.12, 'rgba(255,255,255,0.18)'], [0.1, 0.3, 'rgba(70,130,70,0.35)'], [0.5, 0.1, 'rgba(255,255,255,0.15)']],
     fact: 'Our home — the only world known to host life.',
     moons: [ { name: 'Moon', dist: 13, size: 2.0, T: 27.322, color: '#C9C9C9' } ] },
   { name: 'Mars', a: 1.524, T: 686.980, lam0: 355.4466, e: 0.09339, peri: 336.0564,
@@ -2839,6 +2923,8 @@ const SOLAR_PLANETS = [
     fact: 'Largest object in the asteroid belt — a dwarf planet.', moons: [] },
   { name: 'Jupiter', a: 5.203, T: 4332.59, lam0: 34.3964, e: 0.04839, peri: 14.7285,
     color: '#CE9A5E', size: 13.0, ring: false, dwarf: false,
+    bands: [[-0.62, 0.16, 'rgba(120,70,40,0.35)'], [-0.3, 0.2, 'rgba(250,230,200,0.35)'], [-0.08, 0.14, 'rgba(140,80,45,0.4)'],
+            [0.16, 0.18, 'rgba(250,230,200,0.3)'], [0.42, 0.14, 'rgba(120,70,40,0.35)'], [0.7, 0.2, 'rgba(250,230,200,0.2)']],
     fact: 'Largest planet, home of the Great Red Spot.',
     moons: [ { name: 'Io', dist: 20, size: 1.8, T: 1.7691, color: '#E8D24B' },
              { name: 'Europa', dist: 27, size: 1.7, T: 3.5512, color: '#DDE6F0' },
@@ -2846,16 +2932,18 @@ const SOLAR_PLANETS = [
              { name: 'Callisto', dist: 42, size: 2.4, T: 16.689, color: '#6E6256' } ] },
   { name: 'Saturn', a: 9.537, T: 10759.22, lam0: 49.9542, e: 0.05386, peri: 92.5989,
     color: '#E0C892', size: 11.0, ring: true, dwarf: false,
+    bands: [[-0.45, 0.18, 'rgba(160,120,70,0.25)'], [0.05, 0.16, 'rgba(255,240,210,0.3)'], [0.45, 0.2, 'rgba(160,120,70,0.2)']],
     fact: 'Gas giant famous for its bright ring system.',
     moons: [ { name: 'Rhea', dist: 37, size: 1.6, T: 4.5182, color: '#CFE0E6' },
              { name: 'Titan', dist: 46, size: 2.6, T: 15.945, color: '#E0A24A' } ] },
   { name: 'Uranus', a: 19.19, T: 30688.5, lam0: 313.2381, e: 0.04726, peri: 170.9543,
-    color: '#9FE3DA', size: 8.0, ring: false, dwarf: false,
+    color: '#9FE3DA', size: 8.0, ring: false, dwarf: false, atmo: '#c8fff6',
     fact: 'An ice giant that rolls along on its side.',
     moons: [ { name: 'Titania', dist: 17, size: 1.8, T: 8.706, color: '#A9B0B8' },
              { name: 'Oberon', dist: 24, size: 1.7, T: 13.463, color: '#9AA2AA' } ] },
   { name: 'Neptune', a: 30.07, T: 60182, lam0: 304.8800, e: 0.00859, peri: 44.9648,
-    color: '#3D5EF0', size: 7.5, ring: false, dwarf: false,
+    color: '#3D5EF0', size: 7.5, ring: false, dwarf: false, atmo: '#8ea6ff',
+    bands: [[-0.2, 0.14, 'rgba(120,150,255,0.25)'], [0.35, 0.12, 'rgba(20,30,120,0.3)']],
     fact: 'Farthest planet, whipped by the fastest winds.',
     moons: [ { name: 'Triton', dist: 16, size: 2.0, T: -5.877, color: '#D9C7C0' } ] },
   { name: 'Pluto', a: 39.48, T: 90560, lam0: 238.9290, e: 0.24883, peri: 224.0669,
@@ -2993,11 +3081,42 @@ function isSolarViewActive() {
 }
 
 // ── Scene layers ────────────────────────────────────────────────────────────
+// The huge HH:MM + date only change once a minute, but filling ~500px glyphs
+// every frame is one of the Solar view's biggest costs, so they're rendered
+// into an offscreen layer and blitted.
+const solarBackdropLayer = document.createElement('canvas');
+let solarBackdropKey = '';
+
 function drawSolarClockBackdrop(g, w, h) {
   if (!Settings.get('solarClock')) return;
   const now = Clock.now();
   const hh = String(now.getHours()).padStart(2, '0');
   const mm = String(now.getMinutes()).padStart(2, '0');
+  const dateStr = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const key = `${hh}${mm}|${dateStr}|${w}x${h}`;
+  if (key !== solarBackdropKey) {
+    solarBackdropKey = key;
+    solarBackdropLayer.width = w; solarBackdropLayer.height = h;
+    drawSolarClockText(solarBackdropLayer.getContext('2d'), w, h, `${hh}:${mm}`, dateStr);
+  }
+  g.drawImage(solarBackdropLayer, 0, 0);
+
+  if (Settings.get('solarLapse') || solarGlide) {
+    const sim = new Date(solarEffectiveMs());
+    const rate = SOLAR_LAPSE_RATES.find(r => r.value === solarLapseDaysPerSec());
+    const rateStr = solarGlide ? ' · returning to now' : rate ? ` · ${rate.label}` : '';
+    const simStr = `SIM ${sim.getFullYear()}-${String(sim.getMonth() + 1).padStart(2, '0')}-${String(sim.getDate()).padStart(2, '0')}${rateStr}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `${Math.round(h * 0.037)}px Consolas, 'Courier New', monospace`;
+    g.fillStyle = 'rgba(245,158,11,0.15)';
+    g.fillText(simStr, w / 2, h * 0.74 + h * 0.06);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+}
+
+function drawSolarClockText(g, w, h, hhmm, dateStr) {
+  g.clearRect(0, 0, w, h);
   g.textAlign = 'center';
   g.font = `700 ${Math.round(h * 0.52)}px Consolas, 'Courier New', monospace`;
   g.fillStyle = 'rgba(226,232,240,0.095)';
@@ -3007,42 +3126,44 @@ function drawSolarClockBackdrop(g, w, h) {
   g.textBaseline = 'alphabetic';
   const cm = g.measureText(':');
   const colonAbove = ((cm.actualBoundingBoxAscent || h * 0.26) - (cm.actualBoundingBoxDescent || 0)) / 2;
-  g.fillText(`${hh}:${mm}`, w / 2, h / 2 + colonAbove);
+  g.fillText(hhmm, w / 2, h / 2 + colonAbove);
   g.textBaseline = 'middle';
   g.font = `${Math.round(h * 0.05)}px Consolas, 'Courier New', monospace`;
   g.fillStyle = 'rgba(226,232,240,0.12)';
-  g.fillText(now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), w / 2, h * 0.74);
-  if (Settings.get('solarLapse') || solarGlide) {
-    const sim = new Date(solarEffectiveMs());
-    const rate = SOLAR_LAPSE_RATES.find(r => r.value === solarLapseDaysPerSec());
-    const rateStr = solarGlide ? ' · returning to now' : rate ? ` · ${rate.label}` : '';
-    const simStr = `SIM ${sim.getFullYear()}-${String(sim.getMonth() + 1).padStart(2, '0')}-${String(sim.getDate()).padStart(2, '0')}${rateStr}`;
-    g.font = `${Math.round(h * 0.037)}px Consolas, 'Courier New', monospace`;
-    g.fillStyle = 'rgba(245,158,11,0.15)';
-    g.fillText(simStr, w / 2, h * 0.74 + h * 0.06);
-  }
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillText(dateStr, w / 2, h * 0.74);
 }
 
 function drawSolarSun(g, cx, cy, r, now) {
   const flick = effectiveReduceMotion() ? 1 : 1 + 0.03 * Math.sin(now / 1000 * 2.3);
   g.save();
   g.globalCompositeOperation = 'lighter';
-  const br = r * 2.7 * flick;
-  let grad = g.createRadialGradient(cx, cy, 0, cx, cy, br);
-  grad.addColorStop(0,    'rgba(255,200,96,0.51)');
-  grad.addColorStop(0.45, 'rgba(255,119,16,0.12)');
-  grad.addColorStop(1,    'rgba(255,85,0,0)');
+  // Wide faint halo, then a tighter warm corona.
+  const br = r * 3.2 * flick;
+  let grad = g.createRadialGradient(cx, cy, r * 0.5, cx, cy, br);
+  grad.addColorStop(0,   'rgba(255,170,70,0.30)');
+  grad.addColorStop(0.3, 'rgba(255,120,30,0.10)');
+  grad.addColorStop(1,   'rgba(255,80,0,0)');
   g.fillStyle = grad;
   g.beginPath(); g.arc(cx, cy, br, 0, Math.PI * 2); g.fill();
+  const cr = r * 1.55 * flick;
+  grad = g.createRadialGradient(cx, cy, r * 0.8, cx, cy, cr);
+  grad.addColorStop(0, 'rgba(255,214,120,0.55)');
+  grad.addColorStop(1, 'rgba(255,140,40,0)');
+  g.fillStyle = grad;
+  g.beginPath(); g.arc(cx, cy, cr, 0, Math.PI * 2); g.fill();
   g.restore();
 
-  grad = g.createRadialGradient(cx, cy, 0, cx, cy, r);
-  grad.addColorStop(0,   'rgba(255,243,176,1)');
-  grad.addColorStop(0.6, 'rgba(255,154,30,1)');
-  grad.addColorStop(1,   'rgba(255,85,0,0)');
+  // Photosphere with a defined edge and limb darkening (hot white centre,
+  // deeper orange at the rim).
+  const pr = r * 0.86;
+  grad = g.createRadialGradient(cx - pr * 0.12, cy - pr * 0.12, 0, cx, cy, pr);
+  grad.addColorStop(0,    '#fffdf2');
+  grad.addColorStop(0.35, '#ffe9a8');
+  grad.addColorStop(0.75, '#ffbb45');
+  grad.addColorStop(0.95, '#ff8a1c');
+  grad.addColorStop(1,    'rgba(255,120,20,0.85)');
   g.fillStyle = grad;
-  g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(cx, cy, pr, 0, Math.PI * 2); g.fill();
 }
 
 function drawSolarBelt(g, cx, cy, cam, maxR, effDays) {
@@ -3058,7 +3179,7 @@ function drawSolarBelt(g, cx, cy, cam, maxR, effDays) {
     const alpha = 0.24 + rand() * 0.35;
     const p = projectCore(cx, cy, cam, rr, solarScreenAngle(baseAng + rot));
     g.fillStyle = `rgba(154,140,118,${alpha.toFixed(3)})`;
-    g.beginPath(); g.arc(p.x, p.y, 0.9 * solarDpr * cam.zoom * solarSizeK, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(p.x, p.y, 0.9 * solarDpr * Math.sqrt(cam.zoom) * solarSizeK, 0, Math.PI * 2); g.fill();
   }
 }
 
@@ -3068,21 +3189,31 @@ function drawSolarPlanetTrail(g, cx, cy, cam, item) {
     const thetaPast = item.theta - solarMotionSign * (1 - i / (SOLAR_TRAIL_SAMPLES - 1)) * SOLAR_TRAIL_SPAN;
     pts.push(projectCore(cx, cy, cam, item.orbitPx, solarScreenAngle(thetaPast)));
   }
-  drawTaperedTrail(g, pts, item.p.color, item.s * 1.4, 0.4);
+  drawTaperedTrail(g, pts, item.p.color, item.s * 1.1, 0.42);
 }
 
+// Ring bands as multiples of the planet radius: faint C ring, bright B
+// ring, the Cassini Division gap, then the A ring.
+const SOLAR_RING_BANDS = [
+  { r0: 1.35, r1: 1.72, a: 0.22 },
+  { r0: 1.74, r1: 2.28, a: 0.78 },
+  { r0: 2.38, r1: 2.78, a: 0.5 },
+];
 function drawSolarRing(g, pos, s, color, front) {
   g.save();
   g.translate(pos.x, pos.y);
   g.rotate(-18 * Math.PI / 180);
-  const start = (front ? 0 : 180) * Math.PI / 180;
-  const end = start + Math.PI;
-  g.lineWidth = 2 * solarDpr;
-  g.strokeStyle = hexToRgba(color, front ? 0.8 : 0.4);
-  g.beginPath(); g.ellipse(0, 0, s * 2.4, s * 0.7, 0, start, end); g.stroke();
-  g.lineWidth = solarDpr;
-  g.strokeStyle = hexToRgba(color, front ? 0.33 : 0.165);
-  g.beginPath(); g.ellipse(0, 0, s * 2.9, s * 0.85, 0, start, end); g.stroke();
+  const squash = 0.3;
+  // Back half is the top arc (pi..2pi), front half the bottom arc (0..pi).
+  const a0 = front ? 0 : Math.PI, a1 = a0 + Math.PI;
+  for (const b of SOLAR_RING_BANDS) {
+    g.beginPath();
+    g.ellipse(0, 0, s * b.r1, s * b.r1 * squash, 0, a0, a1, false);
+    g.ellipse(0, 0, s * b.r0, s * b.r0 * squash, 0, a1, a0, true);
+    g.closePath();
+    g.fillStyle = hexToRgba(color, b.a * (front ? 1 : 0.6));
+    g.fill();
+  }
   g.restore();
 }
 
@@ -3175,16 +3306,59 @@ function drawSolarComet(g, cx, cy, cam, maxR, effMs) {
   solarBodyCache.push({ name: SOLAR_COMET.name, fact: SOLAR_COMET.fact, x: pos.x, y: pos.y, r: Math.max(headR, 5 * solarDpr), depth: pos.depth });
 }
 
-function drawSolarLabel(g, pos, s, name) {
+// Planet body: base colour, cloud bands on the giants, sun-facing
+// shading, then a thin lit-side atmosphere rim where the planet has one.
+function drawSolarPlanetDisc(g, x, y, r, p, ldx, ldy) {
+  g.fillStyle = p.color;
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  if (p.bands && r > 4) {
+    g.save();
+    g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.clip();
+    for (const [off, h, col] of p.bands) {
+      g.fillStyle = col;
+      g.fillRect(x - r, y + off * r - (h * r) / 2, r * 2, h * r);
+    }
+    g.restore();
+  }
+  shadeSphereDirectional(g, x, y, r, ldx, ldy);
+  if (p.atmo && r > 2.5) {
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const ax = x + ldx * r * 0.35, ay = y + ldy * r * 0.35;
+    const grad = g.createRadialGradient(ax, ay, r * 0.95, ax, ay, r * 1.2);
+    grad.addColorStop(0, hexToRgba(p.atmo, 0.22));
+    grad.addColorStop(1, hexToRgba(p.atmo, 0));
+    g.fillStyle = grad;
+    g.beginPath(); g.arc(x, y, r * 1.2, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+}
+
+// Labels are drawn after every body so nothing paints over them. Each tries
+// above its planet, then below; one that would overlap an earlier label is
+// skipped (inner planets first, as they crowd most).
+function drawSolarLabels(g, items) {
   const k = solarDpr;
-  g.font = `${12 * k}px "Segoe UI", sans-serif`;
+  g.font = `500 ${12 * k}px "Segoe UI", system-ui, sans-serif`;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  const y = pos.y - s - 6 * k;
-  g.fillStyle = 'rgba(0,0,0,0.7)';
-  g.fillText(name, pos.x + k, y + k);
-  g.fillStyle = 'rgba(234,240,251,0.9)';
-  g.fillText(name, pos.x, y);
+  const placed = [];
+  const hits = (b) => placed.some(o => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
+  for (const it of items) {
+    const w = g.measureText(it.p.name).width, hgt = 12 * k;
+    const ringPad = it.p.ring ? it.s * 0.6 : 0;
+    const tries = [it.pos.y - it.s - ringPad - 6 * k, it.pos.y + it.s + ringPad + 6 * k + hgt];
+    for (const y of tries) {
+      const box = { x0: it.pos.x - w / 2 - 3 * k, x1: it.pos.x + w / 2 + 3 * k, y0: y - hgt, y1: y + 3 * k };
+      if (hits(box)) continue;
+      placed.push(box);
+      g.fillStyle = 'rgba(0,0,0,0.7)';
+      g.fillText(it.p.name, it.pos.x + k, y + k);
+      g.fillStyle = it.p.dwarf ? 'rgba(203,213,225,0.7)' : 'rgba(234,240,251,0.92)';
+      g.fillText(it.p.name, it.pos.x, y);
+      break;
+    }
+  }
   g.textAlign = 'left';
 }
 
@@ -3211,6 +3385,7 @@ function drawSolarBodies(g, cx, cy, cam, maxR, nowPerf) {
   }
 
   let sunDrawn = false;
+  const labels = [];
   for (let idx = 0; idx < items.length; idx++) {
     const item = items[order[idx]];
     if (!sunDrawn && item.depth >= 0) { drawSolarSun(g, cx, cy, sunR, nowPerf); sunDrawn = true; }
@@ -3222,21 +3397,20 @@ function drawSolarBodies(g, cx, cy, cam, maxR, nowPerf) {
       drawSolarMoonBodies(g, cam, item.pos, item.depth, item.p, effMs, lapseOn, cx, cy, true);
     }
 
-    g.fillStyle = item.p.color;
-    g.beginPath(); g.arc(item.pos.x, item.pos.y, item.s, 0, Math.PI * 2); g.fill();
     const ldx = cx - item.pos.x, ldy = cy - item.pos.y;
     const llen = Math.hypot(ldx, ldy) || 1;
-    shadeSphereDirectional(g, item.pos.x, item.pos.y, item.s, ldx / llen, ldy / llen);
+    drawSolarPlanetDisc(g, item.pos.x, item.pos.y, item.s, item.p, ldx / llen, ldy / llen);
 
     if (item.p.ring) drawSolarRing(g, item.pos, item.s, item.p.color, true);
     if (showMoons && item.p.moons.length) {
       drawSolarMoonBodies(g, cam, item.pos, item.depth, item.p, effMs, lapseOn, cx, cy, false);
     }
-    if (showLabels) drawSolarLabel(g, item.pos, item.s, item.p.name);
+    if (showLabels) labels.push(item);
 
     solarBodyCache.push({ name: item.p.name, fact: item.p.fact, x: item.pos.x, y: item.pos.y, r: Math.max(item.s, 5 * solarDpr), depth: item.depth });
   }
   if (!sunDrawn) drawSolarSun(g, cx, cy, sunR, nowPerf);
+  drawSolarLabels(g, labels);
 }
 
 // ── Hover: hit-test against the per-frame body cache ────────────────────────
@@ -3321,7 +3495,18 @@ function drawSolarHoverOverlay(g) {
 }
 
 // ── Main draw ───────────────────────────────────────────────────────────────
+// In Real mode at normal clock speed the planets move far less than a pixel
+// per frame, so ~30fps is indistinguishable and halves the cost. Pointer
+// interaction (solarDirty), the glide, fast time-travel and the 1Hz tick
+// still draw immediately.
+const SOLAR_REAL_FRAME_MS = 33;
+let solarLastDraw = -Infinity;
+let solarDirty = true;
+
 function drawSolar(now) {
+  if (!solarDirty && !Settings.get('solarLapse') && !solarGlide && Math.abs(Clock.speed) <= 1
+      && now - solarLastDraw < SOLAR_REAL_FRAME_MS && now - solarLastDraw >= 0) return;
+  solarLastDraw = now; solarDirty = false;
   solarDpr = sizeCanvas(solarCanvas);
   const w = solarCanvas.width, h = solarCanvas.height;
   solarCtx.clearRect(0, 0, w, h); // transparent — the shared page starfield shows through
@@ -3333,7 +3518,10 @@ function drawSolar(now) {
   // Size from BOTH axes: the tilt squashes the system vertically (outer ring
   // height = 2·maxR·0.55), so width can carry far more than min(w,h) — on a
   // 16:9 window this nearly doubles the system vs the old min(w,h)·0.44.
-  const maxR = Math.min(w * 0.46, h * 0.78);
+  // Portrait screens (phones) look more top-down so the system fills the
+  // tall frame instead of sitting in a thin band across the middle.
+  cam.tiltY = h > w * 1.1 ? 0.85 : 0.55;
+  const maxR = Math.min(w * 0.47, h * 0.43 / cam.tiltY);
   solarMaxRLast = maxR;
   // Bodies keep the demo's px sizes at small maxR but grow with the system
   // so they don't look lost on the larger rings.
@@ -3363,6 +3551,7 @@ function solarAnimActive() {
 }
 
 function refreshSolar() {
+  solarDirty = true;
   if (isSolarViewActive()) drawSolar(performance.now());
   Renderer.ensureLoop();
 }
@@ -3372,7 +3561,7 @@ function updateSolar() {
 }
 
 Renderer.register('solar', { when: solarAnimActive, draw: drawSolar });
-window.addEventListener('resize', () => { if (isSolarViewActive()) drawSolar(performance.now()); });
+window.addEventListener('resize', () => { solarDirty = true; if (isSolarViewActive()) drawSolar(performance.now()); });
 
 // ── Pointer interaction: wheel zoom, drag pan, dblclick reset, hover ────────
 function solarPointerPos(e) {
@@ -3386,6 +3575,7 @@ function solarPointerPos(e) {
 
 // Redraw for pointer feedback when the rAF loop isn't running (reduce-motion)
 function solarInteractionRedraw() {
+  solarDirty = true;
   if (isSolarViewActive() && !solarAnimActive()) drawSolar(performance.now());
 }
 
