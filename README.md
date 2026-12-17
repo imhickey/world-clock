@@ -1,18 +1,14 @@
 # 🌍 World Clock — Team Timezones
 
-A beautiful, responsive world clock with seven visualizations:
+A beautiful, responsive world clock with five visualizations:
 
+- **Map** — NASA Earth at Night with a live day/night terminator (real
+  sub-solar position, seasonal bow), sun & moon markers at the points where
+  they are overhead, and cursor-anchored wheel-zoom / drag-pan
 - **Flip Clock** — retro split-flap display
 - **Analog Wall** — clock faces with smooth sweeping second hands and comet trails
 - **Globe** — rotating Earth with a real day/night terminator (seasonal tilt),
   atmosphere glow, and the Moon at its true position with the correct phase
-- **Map** — NASA Earth at Night with a live day/night terminator (real
-  sub-solar position, seasonal bow), sun & moon markers at the points where
-  they are overhead, and cursor-anchored wheel-zoom / drag-pan
-- **Horizon Strip** — 24-hour daylight bar with a glowing sun and moons
-- **Sky** — six live sky panels, one per city: the real sun and moon paths
-  across today, sky color driven by actual solar altitude (dawn, day, golden
-  hour, dusk, night), and stars that fade in after sunset
 - **Solar System** — the real thing: planets at their true astronomical
   positions today (J2000 orbital elements), real moon periods (Triton runs
   retrograde), asteroid belt, comet, adjustable time-lapse, a faded background
@@ -35,7 +31,7 @@ A beautiful, responsive world clock with seven visualizations:
   `?fx=off` / `?fx=all` URL overrides; respects `prefers-reduced-motion`
 - ❓ Help overlay (press `H`) with the full keyboard reference
 - Share card: press `S` to download a 1200×630 snapshot image
-- Keyboard shortcuts: `1–7` views · `Space` pause · `+/−` speed · `R` reverse
+- Keyboard shortcuts: `1–5` views · `Space` pause · `+/−` speed · `R` reverse
   · `,`/`.` step · `0` live · `S` share · `F` fps · `H` help
 - Fully responsive — works on desktop, tablet, and phone
 - View + settings preferences saved to localStorage
