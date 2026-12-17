@@ -465,6 +465,30 @@ body.analog-trails-on .analog-second { display: none; }
   touch-action: none; /* pointer-event drag pan owns gestures on the canvas */
 }
 #solar-canvas.dragging { cursor: move; }
+/* Real / Simulation mode toggle, floating over the top-left of the canvas */
+.solar-mode {
+  position: absolute; top: 12px; left: 12px; z-index: 2;
+  display: inline-flex; gap: 2px; padding: 3px;
+  border-radius: 999px;
+  background: rgba(15,23,42,0.72);
+  border: 1px solid rgba(51,65,85,0.8);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  font-size: 0.7rem; letter-spacing: 0.05em;
+  user-select: none;
+}
+.solar-mode button {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: transparent; border: 0; color: #94a3b8;
+  font: inherit; letter-spacing: inherit;
+  padding: 5px 12px; border-radius: 999px; cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+.solar-mode button:hover { color: #e2e8f0; }
+.solar-mode button:focus-visible { outline: 2px solid #f59e0b; outline-offset: 1px; }
+.solar-mode button[aria-pressed="true"] { background: #f59e0b; color: #1a1a2e; font-weight: 600; }
+.solar-mode .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.solar-mode button[data-mode="real"][aria-pressed="true"] .dot { background: #166534; }
+@media (pointer: coarse) { .solar-mode button { min-height: 36px; padding: 6px 14px; } }
 #solar-canvas.hovering { cursor: pointer; }
 
 /* ── Responsive ── */
@@ -740,6 +764,10 @@ table.help-keys td.hk-key {
 <div id="view-solar" class="view">
   <div class="orbit-container" id="solar-container">
     <canvas id="solar-canvas"></canvas>
+    <div class="solar-mode" role="group" aria-label="Planet positions">
+      <button type="button" data-mode="real" title="Planets where they really are right now (L)"><span class="dot"></span>Real</button>
+      <button type="button" data-mode="sim" title="Time-lapse simulation (L)">▶ Simulation</button>
+    </div>
   </div>
 </div>
 
@@ -1775,7 +1803,7 @@ const VIEWS_META = [
   { emoji: '🕐', name: 'Analog',  desc: 'Wall of sweeping analog clocks' },
   { emoji: '🌍', name: 'Globe',   desc: 'Night-lights Earth with a real day/night terminator and the moon at its true position' },
   { emoji: '🗺️', name: 'Map',    desc: 'NASA night map with a live day/night terminator and sun/moon markers — scroll to zoom, drag to pan' },
-  { emoji: '☀️', name: 'Solar',   desc: 'The real solar system — planets at their true positions today, with time-lapse' },
+  { emoji: '☀️', name: 'Solar',   desc: 'The real solar system — planets at their true positions today; switch between Real and a time-lapse Simulation (L)' },
 ];
 
 function buildHelpContent() {
@@ -1967,7 +1995,7 @@ const SETTINGS_SCHEMA = [
     { key: 'trails', label: 'Motion trails', type: 'bool', onChange: () => { refreshAnalogTrails(); refreshSolar(); } },
   ]},
   { group: 'Solar System', items: [
-    { key: 'solarLapse', label: 'Time-lapse motion', type: 'bool', onChange: () => { solarLapseMs = 0; refreshSolar(); } },
+    { key: 'solarLapse', label: 'Time-lapse motion', type: 'bool', onChange: () => setSolarMode(Settings.get('solarLapse') ? 'sim' : 'real', { persist: false }) },
     { key: 'solarLapseRate', label: 'Time-lapse speed', type: 'select', options: SOLAR_LAPSE_RATES, onChange: refreshSolar },
     { key: 'solarClock', label: 'Faded background clock', type: 'bool', onChange: refreshSolar },
     { key: 'solarMoons', label: 'Moons', type: 'bool', onChange: refreshSolar },
@@ -2267,6 +2295,9 @@ const KEY_BINDINGS = [
   { keys: 'F', desc: 'Toggle the FPS counter',
     match: e => e.key === 'f' || e.key === 'F',
     run: () => { Settings.set('fps', !Settings.get('fps')); applyFpsState(); } },
+  { keys: 'L', desc: 'Solar: switch Real / Simulation',
+    match: e => e.key === 'l' || e.key === 'L',
+    run: () => setSolarMode(Settings.get('solarLapse') ? 'real' : 'sim') },
   { keys: 'H / ?', desc: 'Help & about',
     match: e => e.key === 'h' || e.key === 'H' || e.key === '?' || e.key === 'F1',
     prevent: true, run: () => toggleHelp() },
@@ -2906,11 +2937,50 @@ function advanceSolarLapse() {
       solarLapseMs += Math.min(dtReal, 250) * Clock.speed * (K - 1);
     }
   }
+  if (solarGlide) { // easing back to today after switching to Real
+    const t = Math.min(1, (realMs - solarGlide.start) / SOLAR_GLIDE_MS);
+    const ease = 1 - Math.pow(1 - t, 3);
+    solarLapseMs = solarGlide.from * (1 - ease);
+    if (t >= 1) { solarLapseMs = 0; solarGlide = null; }
+  }
   if (Clock.speed !== 0) solarMotionSign = Math.sign(Clock.speed);
   solarLastRealMs = realMs;
 }
 
 function solarEffectiveMs() { return Clock.now().getTime() + solarLapseMs; }
+
+// ── Real / Simulation mode ──────────────────────────────────────────────────
+// Real = time-lapse off: planets at their true heliocentric longitudes for the
+// clock's current moment (live, or wherever time-travel has put it), moons at
+// their true periods. Orbit radii stay log-compressed in both modes — real
+// spacing would put Mercury a few pixels from the Sun and Pluto off-screen.
+// Switching to Real glides the accumulated lapse offset back to zero so the
+// planets visibly rewind into place instead of jumping.
+const SOLAR_GLIDE_MS = 1200;
+let solarGlide = null;
+const solarModeButtons = document.querySelectorAll('.solar-mode button');
+
+function syncSolarModeUI() {
+  const mode = Settings.get('solarLapse') ? 'sim' : 'real';
+  solarModeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+}
+
+function setSolarMode(mode, { persist = true } = {}) {
+  const sim = mode === 'sim';
+  if (persist) Settings.set('solarLapse', sim);
+  if (sim) {
+    solarGlide = null;
+  } else if (solarLapseMs !== 0 && !effectiveReduceMotion()) {
+    solarGlide = { from: solarLapseMs, start: performance.now() };
+  } else {
+    solarGlide = null; solarLapseMs = 0;
+  }
+  syncSolarModeUI();
+  refreshSolar();
+}
+
+solarModeButtons.forEach(b => b.addEventListener('click', () => setSolarMode(b.dataset.mode)));
+syncSolarModeUI();
 
 // ── Camera & pointer state ──────────────────────────────────────────────────
 const SolarCam = { zoom: 1, panX: 0, panY: 0, tiltY: 0.55 };
@@ -2942,10 +3012,10 @@ function drawSolarClockBackdrop(g, w, h) {
   g.font = `${Math.round(h * 0.05)}px Consolas, 'Courier New', monospace`;
   g.fillStyle = 'rgba(226,232,240,0.12)';
   g.fillText(now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }), w / 2, h * 0.74);
-  if (Settings.get('solarLapse')) {
+  if (Settings.get('solarLapse') || solarGlide) {
     const sim = new Date(solarEffectiveMs());
     const rate = SOLAR_LAPSE_RATES.find(r => r.value === solarLapseDaysPerSec());
-    const rateStr = rate ? ` · ${rate.label}` : '';
+    const rateStr = solarGlide ? ' · returning to now' : rate ? ` · ${rate.label}` : '';
     const simStr = `SIM ${sim.getFullYear()}-${String(sim.getMonth() + 1).padStart(2, '0')}-${String(sim.getDate()).padStart(2, '0')}${rateStr}`;
     g.font = `${Math.round(h * 0.037)}px Consolas, 'Courier New', monospace`;
     g.fillStyle = 'rgba(245,158,11,0.15)';
@@ -3283,7 +3353,8 @@ function drawSolar(now) {
   }
   if (Settings.get('solarBelt')) drawSolarBelt(solarCtx, cx, cy, cam, maxR, solarDaysSinceJ2000(effMs));
   drawSolarBodies(solarCtx, cx, cy, cam, maxR, now);
-  drawSolarComet(solarCtx, cx, cy, cam, maxR, effMs);
+  // The comet is decorative (made-up orbit), so it only flies in Simulation.
+  if (Settings.get('solarLapse') || solarGlide) drawSolarComet(solarCtx, cx, cy, cam, maxR, effMs);
   drawSolarHoverOverlay(solarCtx);
 }
 

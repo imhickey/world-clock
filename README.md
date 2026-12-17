@@ -11,7 +11,8 @@ A beautiful, responsive world clock with five visualizations:
   atmosphere glow, and the Moon at its true position with the correct phase
 - **Solar System** — the real thing: planets at their true astronomical
   positions today (J2000 orbital elements), real moon periods (Triton runs
-  retrograde), asteroid belt, comet, adjustable time-lapse, a faded background
+  retrograde), asteroid belt, a **Real / Simulation** switch (`L`) between
+  true current positions and an adjustable time-lapse with a comet, a faded background
   clock, hover facts, and wheel-zoom / drag-pan
 
 ## Live Demo
@@ -31,7 +32,7 @@ A beautiful, responsive world clock with five visualizations:
   `?fx=off` / `?fx=all` URL overrides; respects `prefers-reduced-motion`
 - ❓ Help overlay (press `H`) with the full keyboard reference
 - Share card: press `S` to download a 1200×630 snapshot image
-- Keyboard shortcuts: `1–5` views · `Space` pause · `+/−` speed · `R` reverse
+- Keyboard shortcuts: `1–5` views · `Space` pause · `+/−` speed · `R` reverse · `L` Solar Real / Simulation
   · `,`/`.` step · `0` live · `S` share · `F` fps · `H` help
 - Fully responsive — works on desktop, tablet, and phone
 - View + settings preferences saved to localStorage
